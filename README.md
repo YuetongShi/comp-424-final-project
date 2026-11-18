@@ -10,6 +10,7 @@ python3.11 -m venv env_name
 and then:
 ```bash
 source env_name/bin/activate
+
 ```
 to create and activate your virtual environment. Note: You will need to activate your virtual environment every time
 you start a new shell. It should appear as:
