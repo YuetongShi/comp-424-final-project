@@ -6,7 +6,81 @@ from helpers import (Move, get_valid_moves, execute_move, check_winner,
 from constants import *
 import numpy as np
 import time
+# Constants
+WIN = 10000
 
+# Wrapper/helper functions to ease implementation change for later
+def legal_moves(board, reserves, p):
+   return get_valid_moves(board, reserves, p)
+
+
+def apply(board, reserves, player, move):
+    b, r = copy_state(board, reserves)
+    execute_move(b, r, player, move)
+    return b, r
+
+
+def winner(board, last_mover):
+    check_winner(board, last_mover)
+    
+def other(player):
+    return (2 if player == 1 else 1)
+
+
+# ---- Evaluation Function ---- #
+# TODO (Yuetong): estimate how good the position is for input player
+# Returns a number, higher = better for player, from player's viewpoint
+# Must stay well below WIN (see constants above) in absolute value. only called on non-terminal positions
+# Ideas: open lines and threats, top-piece control, reserves, obstacle-aware 
+def evaluate(board, reserves, player):
+    return 0
+ 
+# ---- Search functions for agent implementation ---- #
+
+# ---- mini-max ---- # 
+def choose_move(board, reserves, me, ply, depth=2,):
+    best = None
+    
+    for move in legal_moves(board, reserves, me):
+        child_board, child_reserves = apply(board, reserves, me, move)
+        score = minimax(child_board, child_reserves, other(me), me, depth - 1, ply + 1)
+        if best is None or score > best[1]:
+            best = (move, score)
+    
+    return best[0]
+        
+        
+        
+def minimax(board, reserves, to_move, me, depth, ply, ply_from_root):
+    last_mover = other(to_move)
+    res = winner(board, last_mover)
+    
+    if res == me: return WIN - ply_from_root
+    if res == other(me): return -WIN + ply_from_root
+    if ply >= 100: return 0
+    
+    moves = legal_moves(board, reserves, to_move)
+    if len(moves) == 0:
+        return (-WIN if to_move == me else WIN)
+    
+    if depth == 0:
+        return evaluate(board, reserves, me)
+    
+    if to_move == me:
+        best = float("-inf")
+        for move in moves:
+            best = max(best, minimax(apply(board, reserves, to_move, move), other(to_move), me, depth - 1, ply + 1, ply_from_root + 1))
+        return best
+    else:
+        best = float("inf")
+        for move in moves:
+            best = min(best, minimax(apply(board, reserves, to_move, move), other(to_move), me, depth - 1, ply + 1, ply_from_root + 1))
+        return best
+
+# ---- Alpha-Beta Pruning ---- #
+
+    
+    
 @register_agent("student_agent")          # do not change this string
 class StudentAgent(Agent):
     def __init__(self):
