@@ -21,7 +21,7 @@ def apply(board, reserves, player, move):
 
 
 def winner(board, last_mover):
-    check_winner(board, last_mover)
+    return check_winner(board, last_mover)
     
 def other(player):
     return (2 if player == 1 else 1)
@@ -43,7 +43,7 @@ def choose_move(board, reserves, me, ply, depth=2,):
     
     for move in legal_moves(board, reserves, me):
         child_board, child_reserves = apply(board, reserves, me, move)
-        score = minimax(child_board, child_reserves, other(me), me, depth - 1, ply + 1)
+        score = minimax((child_board, child_reserves), other(me), me, depth - 1, ply + 1, 1)
         if best is None or score > best[1]:
             best = (move, score)
     
@@ -51,7 +51,10 @@ def choose_move(board, reserves, me, ply, depth=2,):
         
         
         
-def minimax(board, reserves, to_move, me, depth, ply, ply_from_root):
+def minimax(state, to_move, me, depth, ply, ply_from_root):
+    board = state[0]
+    reserves = state[1]
+    
     last_mover = other(to_move)
     res = winner(board, last_mover)
     
@@ -59,12 +62,12 @@ def minimax(board, reserves, to_move, me, depth, ply, ply_from_root):
     if res == other(me): return -WIN + ply_from_root
     if ply >= 100: return 0
     
+    if depth == 0:
+        return evaluate(board, reserves, me)
+    
     moves = legal_moves(board, reserves, to_move)
     if len(moves) == 0:
         return (-WIN if to_move == me else WIN)
-    
-    if depth == 0:
-        return evaluate(board, reserves, me)
     
     if to_move == me:
         best = float("-inf")
@@ -78,7 +81,53 @@ def minimax(board, reserves, to_move, me, depth, ply, ply_from_root):
         return best
 
 # ---- Alpha-Beta Pruning ---- #
+def ab_choose_move(board, reserves, me, ply, depth=2,):
+    best = None
+    
+    for move in legal_moves(board, reserves, me):
+        child_board, child_reserves = apply(board, reserves, me, move)
+        score = ab_minimax((child_board, child_reserves), best[1] if (best) else float("-inf"), float("inf"), other(me), me, depth - 1, ply + 1, 1)
+        if best is None or score > best[1]:
+            best = (move, score)
+    
+    return best[0]
 
+def ab_minimax(state, alpha, beta, to_move, me, depth, ply, ply_from_root):
+    board = state[0]
+    reserves = state[1]
+    
+    last_mover = other(to_move)
+    res = winner(board, last_mover)
+    
+    if res == me: return WIN - ply_from_root
+    if res == other(me): return -WIN + ply_from_root
+    if ply >= 100: return 0
+    
+    if depth == 0:
+        return evaluate(board, reserves, me)
+    
+    moves = legal_moves(board, reserves, to_move)
+    if len(moves) == 0:
+        return (-WIN if to_move == me else WIN)
+    
+    if to_move == me:
+        best = float("-inf")
+        for move in moves:
+            evaluation = ab_minimax(apply(board, reserves, to_move, move), alpha, beta, other(to_move), me, depth - 1, ply + 1, ply_from_root + 1)
+            best = max(best, evaluation)
+            alpha = max(alpha, evaluation)
+            if beta <= alpha:
+                break
+        return best
+    else:
+        best = float("inf")
+        for move in moves:
+            evaluation = ab_minimax(apply(board, reserves, to_move, move), alpha, beta, other(to_move), me, depth - 1, ply + 1, ply_from_root + 1)
+            best = min(best, evaluation)
+            beta = min(beta, evaluation)
+            if beta <= alpha:
+                break
+        return best
     
     
 @register_agent("student_agent")          # do not change this string
@@ -88,6 +137,7 @@ class StudentAgent(Agent):
         within INIT_TIME_LIMIT seconds."""
         super().__init__()
         self.name = "StudentAgent"
+        self.calls = 0
 
     def step(self, board, reserves, player, opponent):
         """Return the Move you want to play.
@@ -96,9 +146,11 @@ class StudentAgent(Agent):
                player, opponent - your player number (1 or 2) and the other one.
         Agent.step in agents/agent.py explains each argument and the time limit.
         """
+        ply = 2 * self.calls + player - 1
+        self.calls += 1
         start = time.perf_counter()
         # ALLOW_MOVES and WIN_LENGTH (from constants) are the rule flags of this game.
         # helpers.get_valid_moves / check_winner already respect them; your own
         # move generator and evaluation function must too.
         # TODO: replace with your search. Keep (time.perf_counter() - start) < STEP_TIME_LIMIT - margin.
-        return random_move(board, reserves, player)
+        return ab_choose_move(board, reserves, player, ply)
