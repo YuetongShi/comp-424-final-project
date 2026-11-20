@@ -27,4 +27,13 @@ class StudentAgent(Agent):
         # helpers.get_valid_moves / check_winner already respect them; your own
         # move generator and evaluation function must too.
         # TODO: replace with your search. Keep (time.perf_counter() - start) < STEP_TIME_LIMIT - margin.
-        return random_move(board, reserves, player)
+        valid_moves = get_valid_moves(board, player, opponent)
+        if not(valid_moves):
+            # IMPORTANT!!!! Change before submission, only for identification
+            raise ValueError("No valid moves available.")
+
+        # Initialization
+        size_points = {SMALL: 10, MEDIUM: 20, LARGE: 30}
+        best_move = valid_moves[0]
+        best_score = -float("inf")
+        return best_move
