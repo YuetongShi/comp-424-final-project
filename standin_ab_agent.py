@@ -1,8 +1,8 @@
 import math
-import time 
+import time
 import numpy as np
 
-import constants 
+import constants
 from agents.agent import Agent
 from store import register_agent
 from helpers import (
@@ -13,7 +13,13 @@ from helpers import (
     get_valid_moves,
     top_view,
 )
+
 WIN_SCORE = 100_000.0
+
+
+class _SearchTimeout(Exception):
+    """Raised internally when the per-move time budget is reached."""
+
 
 @register_agent("standin_ab")
 class StandInAlphaBetaAgent(Agent):
@@ -46,7 +52,8 @@ class StandInAlphaBetaAgent(Agent):
         except _SearchTimeout:
             pass
         return best_move
-        def _max_value(
+
+    def _max_value(
         self,
         board,
         reserves,
