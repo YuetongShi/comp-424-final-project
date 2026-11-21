@@ -24,7 +24,7 @@ def winner(board, last_mover):
     return check_winner(board, last_mover)
     
 def other(player):
-    return (2 if player == 1 else 1)
+    return 2 if player == 1 else 1
 
 
 # ---- Evaluation Function ---- #
