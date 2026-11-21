@@ -79,7 +79,7 @@ def minimax(state, to_move, me, depth, ply, ply_from_root):
     
     moves = legal_moves(board, reserves, to_move)
     if len(moves) == 0:
-        return (-WIN if to_move == me else WIN)
+        return -WIN if to_move == me else WIN
     
     if to_move == me:
         best = float("-inf")
@@ -98,7 +98,7 @@ def ab_choose_move(board, reserves, me, ply, depth=2,):
     
     for move in legal_moves(board, reserves, me):
         child_board, child_reserves = apply(board, reserves, me, move)
-        score = ab_minimax((child_board, child_reserves), best[1] if (best) else float("-inf"), float("inf"), other(me), me, depth - 1, ply + 1, 1)
+        score = ab_minimax((child_board, child_reserves), best[1] if best else float("-inf"), float("inf"), other(me), me, depth - 1, ply + 1, 1)
         if best is None or score > best[1]:
             best = (move, score)
     
@@ -120,7 +120,7 @@ def ab_minimax(state, alpha, beta, to_move, me, depth, ply, ply_from_root):
     
     moves = legal_moves(board, reserves, to_move)
     if len(moves) == 0:
-        return (-WIN if to_move == me else WIN)
+        return -WIN if to_move == me else WIN
     
     if to_move == me:
         best = float("-inf")
@@ -150,7 +150,7 @@ def ab_search(state, alpha, beta, to_move, me, depth, ply, ply_from_root, deadli
     board = state[0]
     reserves = state[1]
     
-    if (node_count[0] % 256 == 0 and time.perf_counter() >= deadline):
+    if node_count[0] % 256 == 0 and time.perf_counter() >= deadline:
         raise TimeUp
     
     last_mover = other(to_move)
@@ -165,7 +165,7 @@ def ab_search(state, alpha, beta, to_move, me, depth, ply, ply_from_root, deadli
     
     moves = legal_moves(board, reserves, to_move)
     if len(moves) == 0:
-        return (-WIN if to_move == me else WIN)
+        return -WIN if to_move == me else WIN
     
     if to_move == me:
         best = float("-inf")
@@ -191,7 +191,7 @@ def ab_search(state, alpha, beta, to_move, me, depth, ply, ply_from_root, deadli
 
 def root_search(board, reserves, me, ply, depth, deadline, prev_best, node_count):
     moves = legal_moves(board, reserves, me)
-    if (prev_best in moves):
+    if prev_best in moves:
         moves.remove(prev_best)
         moves.insert(0, prev_best)
     best_move, best_score = None, float('-inf')
@@ -228,7 +228,7 @@ class StudentAgent(Agent):
         best_move = random_move(board, reserves, player)
         prev_best = None
         depth = 1
-        while (True):
+        while True:
             try:
                 move, score = root_search(board, reserves, player, ply, depth, deadline, prev_best, self.nodes)
             except TimeUp:
