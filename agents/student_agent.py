@@ -38,12 +38,56 @@ def evaluate(board, reserves, player):
 
     owners, sizes = top_view(board)
     score = 0
+
+    # Collect valid lines, considering the position of the obstacle, rows and columns
+    valid_lines = []
+    for i in range(BOARD_SIZE):
+        row = [(i, j) for j in range(BOARD_SIZE)]
+        if all(owners[r, c] != OBSTACLE for r, c in row):
+            valid_lines.append(row)
+        col = [(j, i) for j in range(BOARD_SIZE)]
+        if all(owners[r, c] != OBSTACLE for r, c in col):
+            valid_lines.append(col)
+
+    # The diagonals
+    diag1 = [(i, i) for i in range(BOARD_SIZE)]
+    if all(owners[r, c] != OBSTACLE for r, c in diag1):
+        valid_lines.append(diag1)
+    diag2 = [(i, BOARD_SIZE - 1 - i) for i in range(BOARD_SIZE)]
+    if all(owners[r, c] != OBSTACLE for r, c in diag2):
+        valid_lines.append(diag2)
+
+    # Calculate the number of winning lines for each square
+    line_counts = np.zeros((BOARD_SIZE, BOARD_SIZE), dtype=int)
+    for line in valid_lines:
+        for i, j in line:
+            line_counts[i, j] += 1  # Add 1 to the number of available lines
+
+    # Give a bonus score for a good position: 5 points for center, 3 for corner, 0 for edges
+    # Bonus amount adjustable towards result
+    center_bonus = np.array([
+        [3, 0, 0, 3],
+        [0, 5, 5, 0],
+        [0, 5, 5, 0],
+        [3, 0, 0, 3]
+    ])
+
+    # Score bonus per available line to win: 7 per line (adjustable according to result)
+    line_weight = 7
+
+    # Calculate score in terms of piece size
     for i in range(BOARD_SIZE):
         for j in range(BOARD_SIZE):
             if owners[i, j] == player:
-                score += size_points[sizes[i, j]]
+                # The score for the position
+                pos_score = line_counts[i, j] * line_weight + center_bonus[i, j]
+                # Position score + Piece score
+                score += size_points[sizes[i, j]] + pos_score
             elif owners[i, j] == opponent:
-                score -= size_points[sizes[i, j]]
+                pos_score = line_counts[i, j] * line_weight + center_bonus[i, j]
+                score -= size_points[sizes[i, j]] + pos_score
+
+    # Upcoming: IMPORTANT!!!! Bonus and penalty for same color per line
 
     return score
  
