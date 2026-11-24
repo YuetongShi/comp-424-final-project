@@ -87,9 +87,55 @@ def evaluate(board, reserves, player):
                 pos_score = line_counts[i, j] * line_weight + center_bonus[i, j]
                 score -= size_points[sizes[i, j]] + pos_score
 
-    # Upcoming: IMPORTANT!!!! Bonus and penalty for same color per line
+    my_3, my_2 = 0, 0
+    opp_3 = 0
 
-    return score
+    for line in valid_lines:
+        p_count = 0
+        o_count = 0
+        p_blocked_by_large = False
+        o_blocked_by_large = False
+
+        for r, c in line:
+            if owners[r, c] == player:
+                p_count += 1
+                if sizes[r, c] == LARGE:
+                    o_blocked_by_large = True
+            elif owners[r, c] == opponent:
+                o_count += 1
+                if sizes[r, c] == LARGE:
+                    p_blocked_by_large = True
+
+        # Still be able to win at current line
+        if not p_blocked_by_large:
+            if p_count == 3:
+                my_3 += 1
+            elif p_count == 2:
+                my_2 += 1
+
+        # Opponent is still able to win
+        if not o_blocked_by_large:
+            if o_count == 3:
+                opp_3 += 1
+
+    # 1. Opponent has three pieces in a line, -8000 penalty, highest!
+    if opp_3 >= 1:
+        score -= 8000
+
+    # 2. Three pieces in a line, +4000 bonus for single, +6000 bonus for double
+    if my_3 >= 2:
+        score += 6500
+    elif my_3 == 1:
+        score += 4000
+
+    # Two pieces in a line, +300 bonus
+    if my_2 >= 2:
+        score += 600
+    elif my_2 == 1:
+        score += 300
+
+    # make sure it is always less than 10000
+    return int(np.clip(score, -9000, 9000))
  
 # ---- Search functions for agent implementation ---- #
 
