@@ -33,7 +33,109 @@ def other(player):
 # Must stay well below WIN (see constants above) in absolute value. only called on non-terminal positions
 # Ideas: open lines and threats, top-piece control, reserves, obstacle-aware 
 def evaluate(board, reserves, player):
-    return 0
+    opponent = other(player)
+    size_points = {SMALL: 10, MEDIUM: 20, LARGE: 30}
+
+    owners, sizes = top_view(board)
+    score = 0
+
+    # Collect valid lines, considering the position of the obstacle, rows and columns
+    valid_lines = []
+    for i in range(BOARD_SIZE):
+        row = [(i, j) for j in range(BOARD_SIZE)]
+        if all(owners[r, c] != OBSTACLE for r, c in row):
+            valid_lines.append(row)
+        col = [(j, i) for j in range(BOARD_SIZE)]
+        if all(owners[r, c] != OBSTACLE for r, c in col):
+            valid_lines.append(col)
+
+    # The diagonals
+    diag1 = [(i, i) for i in range(BOARD_SIZE)]
+    if all(owners[r, c] != OBSTACLE for r, c in diag1):
+        valid_lines.append(diag1)
+    diag2 = [(i, BOARD_SIZE - 1 - i) for i in range(BOARD_SIZE)]
+    if all(owners[r, c] != OBSTACLE for r, c in diag2):
+        valid_lines.append(diag2)
+
+    # Calculate the number of winning lines for each square
+    line_counts = np.zeros((BOARD_SIZE, BOARD_SIZE), dtype=int)
+    for line in valid_lines:
+        for i, j in line:
+            line_counts[i, j] += 1  # Add 1 to the number of available lines
+
+    # Give a bonus score for a good position: 5 points for center, 3 for corner, 0 for edges
+    # Bonus amount adjustable towards result
+    center_bonus = np.array([
+        [3, 0, 0, 3],
+        [0, 5, 5, 0],
+        [0, 5, 5, 0],
+        [3, 0, 0, 3]
+    ])
+
+    # Score bonus per available line to win: 7 per line (adjustable according to result)
+    line_weight = 7
+
+    # Calculate score in terms of piece size
+    for i in range(BOARD_SIZE):
+        for j in range(BOARD_SIZE):
+            if owners[i, j] == player:
+                # The score for the position
+                pos_score = line_counts[i, j] * line_weight + center_bonus[i, j]
+                # Position score + Piece score
+                score += size_points[sizes[i, j]] + pos_score
+            elif owners[i, j] == opponent:
+                pos_score = line_counts[i, j] * line_weight + center_bonus[i, j]
+                score -= size_points[sizes[i, j]] + pos_score
+
+    my_3, my_2 = 0, 0
+    opp_3 = 0
+
+    for line in valid_lines:
+        p_count = 0
+        o_count = 0
+        p_blocked_by_large = False
+        o_blocked_by_large = False
+
+        for r, c in line:
+            if owners[r, c] == player:
+                p_count += 1
+                if sizes[r, c] == LARGE:
+                    o_blocked_by_large = True
+            elif owners[r, c] == opponent:
+                o_count += 1
+                if sizes[r, c] == LARGE:
+                    p_blocked_by_large = True
+
+        # Still be able to win at current line
+        if not p_blocked_by_large:
+            if p_count == 3:
+                my_3 += 1
+            elif p_count == 2:
+                my_2 += 1
+
+        # Opponent is still able to win
+        if not o_blocked_by_large:
+            if o_count == 3:
+                opp_3 += 1
+
+    # 1. Opponent has three pieces in a line, -8000 penalty, highest!
+    if opp_3 >= 1:
+        score -= 8000
+
+    # 2. Three pieces in a line, +4000 bonus for single, +6000 bonus for double
+    if my_3 >= 2:
+        score += 6500
+    elif my_3 == 1:
+        score += 4000
+
+    # Two pieces in a line, +300 bonus
+    if my_2 >= 2:
+        score += 600
+    elif my_2 == 1:
+        score += 300
+
+    # make sure it is always less than 10000
+    return int(np.clip(score, -9000, 9000))
  
 # ---- Search functions for agent implementation ---- #
 
