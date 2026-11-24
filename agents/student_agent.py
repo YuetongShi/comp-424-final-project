@@ -135,7 +135,7 @@ def evaluate(board, reserves, player):
         score += 300
 
     # make sure it is always less than 10000
-    return int(np.clip(score, -9999, 9999))
+    return int(np.clip(score, -9000, 9000))
  
 # ---- Search functions for agent implementation ---- #
 
