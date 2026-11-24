@@ -21,6 +21,8 @@ class _SearchTimeout(Exception):
     """Raised internally when the per-move time budget is reached."""
 
 
+#reused decorator pattern and many starters, based very similarly to greedy_agent, but implmeneted
+# with mini maxing ab pruning algorithm, trying to mimic what testing internally would be to better our student ai's time
 @register_agent("standin_ab")
 class StandInAlphaBetaAgent(Agent):
     def __init__(self, max_depth: int = 2, time_margin: float = 0.5):
