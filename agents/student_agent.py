@@ -138,14 +138,31 @@ def evaluate(board, reserves, player):
     return int(np.clip(score, -9000, 9000))
  
 # ---- Search functions for agent implementation ---- #
-def ab_negamax(alpha, beta, depth, state, player, ply, ply_from_root, deadline):
+class TimeUp(Exception):
+    pass
+
+def ab_negamax(alpha, beta, depth, state, player, ply, ply_from_root, deadline, me):
     board = state[0]
     reserves = state[1]
+    
+    if (time.perf_counter() >= deadline):
+        raise TimeUp
+    
+    # ---- intiial checks before move evaluation ----
+    result_of_last_move = check_winner(board, other(player))
+    if result_of_last_move == me: return WIN - ply_from_root
+    elif result_of_last_move == other(me): return -WIN + ply_from_root
+    if ply >= 100: return 0
     
     if depth == 0: return evaluate(board, reserves, player)
     score = float("-inf")
     
-    for move in legal_moves(board, reserves, player):
+    moves = legal_moves(board, reserves, player)
+    if len(moves) == 0:
+        return -WIN if player == me else WIN
+    
+    # ---- search ----
+    for move in moves:
         score = max(score, 
                     -ab_negamax(-beta, 
                                 -alpha, 
