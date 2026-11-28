@@ -138,7 +138,7 @@ def evaluate(board, reserves, player):
     return int(np.clip(score, -9000, 9000))
  
 # ---- Search functions for agent implementation ---- #
-def ab_negamax(alpha, beta, depth, state, player):
+def ab_negamax(alpha, beta, depth, state, player, ply, ply_from_root, deadline):
     board = state[0]
     reserves = state[1]
     
@@ -146,7 +146,13 @@ def ab_negamax(alpha, beta, depth, state, player):
     score = float("-inf")
     
     for move in legal_moves(board, reserves, player):
-        score = max(score, -ab_negamax(-beta, -alpha, depth - 1, apply(board, reserves, player, move), other(player)))
+        score = max(score, 
+                    -ab_negamax(-beta, 
+                                -alpha, 
+                                depth - 1, 
+                                apply(board, reserves, player, move), other(player), 
+                                ply + 1, ply_from_root + 1, 
+                                deadline))
         alpha = max(score, alpha)
         
         if alpha >= beta:
