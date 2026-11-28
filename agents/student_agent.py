@@ -10,8 +10,8 @@ import time
 WIN = 10000
 
 # Wrapper/helper functions to ease implementation change for later
-def legal_moves(board, reserves, p):
-   return get_valid_moves(board, reserves, p)
+def legal_moves(board, reserves, player):
+   return get_valid_moves(board, reserves, player)
 
 
 def apply(board, reserves, player, move):
@@ -138,161 +138,23 @@ def evaluate(board, reserves, player):
     return int(np.clip(score, -9000, 9000))
  
 # ---- Search functions for agent implementation ---- #
-
-# ---- mini-max ---- # 
-def choose_move(board, reserves, me, ply, depth=2,):
-    best = None
-    
-    for move in legal_moves(board, reserves, me):
-        child_board, child_reserves = apply(board, reserves, me, move)
-        score = minimax((child_board, child_reserves), other(me), me, depth - 1, ply + 1, 1)
-        if best is None or score > best[1]:
-            best = (move, score)
-    
-    return best[0]
-        
-        
-        
-def minimax(state, to_move, me, depth, ply, ply_from_root):
+def ab_negamax(alpha, beta, depth, state, player):
     board = state[0]
     reserves = state[1]
     
-    last_mover = other(to_move)
-    res = winner(board, last_mover)
+    if depth == 0: return evaluate(board, reserves, player)
+    score = float("-inf")
     
-    if res == me: return WIN - ply_from_root
-    if res == other(me): return -WIN + ply_from_root
-    if ply >= 100: return 0
+    for move in legal_moves(board, reserves, player):
+        score = max(score, -ab_negamax(-beta, -alpha, depth - 1, apply(board, reserves, player, move), other(player)))
+        alpha = max(score, alpha)
+        
+        if alpha >= beta:
+            return alpha
     
-    if depth == 0:
-        return evaluate(board, reserves, me)
-    
-    moves = legal_moves(board, reserves, to_move)
-    if len(moves) == 0:
-        return (-WIN if to_move == me else WIN)
-    
-    if to_move == me:
-        best = float("-inf")
-        for move in moves:
-            best = max(best, minimax(apply(board, reserves, to_move, move), other(to_move), me, depth - 1, ply + 1, ply_from_root + 1))
-        return best
-    else:
-        best = float("inf")
-        for move in moves:
-            best = min(best, minimax(apply(board, reserves, to_move, move), other(to_move), me, depth - 1, ply + 1, ply_from_root + 1))
-        return best
-
-# ---- Alpha-Beta Pruning ---- #
-def ab_choose_move(board, reserves, me, ply, depth=2,):
-    best = None
-    
-    for move in legal_moves(board, reserves, me):
-        child_board, child_reserves = apply(board, reserves, me, move)
-        score = ab_minimax((child_board, child_reserves), best[1] if (best) else float("-inf"), float("inf"), other(me), me, depth - 1, ply + 1, 1)
-        if best is None or score > best[1]:
-            best = (move, score)
-    
-    return best[0]
-
-def ab_minimax(state, alpha, beta, to_move, me, depth, ply, ply_from_root):
-    board = state[0]
-    reserves = state[1]
-    
-    last_mover = other(to_move)
-    res = winner(board, last_mover)
-    
-    if res == me: return WIN - ply_from_root
-    if res == other(me): return -WIN + ply_from_root
-    if ply >= 100: return 0
-    
-    if depth == 0:
-        return evaluate(board, reserves, me)
-    
-    moves = legal_moves(board, reserves, to_move)
-    if len(moves) == 0:
-        return (-WIN if to_move == me else WIN)
-    
-    if to_move == me:
-        best = float("-inf")
-        for move in moves:
-            evaluation = ab_minimax(apply(board, reserves, to_move, move), alpha, beta, other(to_move), me, depth - 1, ply + 1, ply_from_root + 1)
-            best = max(best, evaluation)
-            alpha = max(alpha, evaluation)
-            if beta <= alpha:
-                break
-        return best
-    else:
-        best = float("inf")
-        for move in moves:
-            evaluation = ab_minimax(apply(board, reserves, to_move, move), alpha, beta, other(to_move), me, depth - 1, ply + 1, ply_from_root + 1)
-            best = min(best, evaluation)
-            beta = min(beta, evaluation)
-            if beta <= alpha:
-                break
-        return best
+    return score
 
 
-# ---- Iterative helper functions ---- #
-class TimeUp(Exception):
-    pass
-
-def ab_search(state, alpha, beta, to_move, me, depth, ply, ply_from_root, deadline, node_count):
-    board = state[0]
-    reserves = state[1]
-    
-    if (node_count[0] % 256 == 0 and time.perf_counter() >= deadline):
-        raise TimeUp
-    
-    last_mover = other(to_move)
-    res = winner(board, last_mover)
-    
-    if res == me: return WIN - ply_from_root
-    if res == other(me): return -WIN + ply_from_root
-    if ply >= 100: return 0
-    
-    if depth == 0:
-        return evaluate(board, reserves, me)
-    
-    moves = legal_moves(board, reserves, to_move)
-    if len(moves) == 0:
-        return (-WIN if to_move == me else WIN)
-    
-    if to_move == me:
-        best = float("-inf")
-        for move in moves:
-            node_count[0] += 1
-            evaluation = ab_search(apply(board, reserves, to_move, move), alpha, beta, other(to_move), me, depth - 1, ply + 1, ply_from_root + 1, deadline, node_count)
-            best = max(best, evaluation)
-            alpha = max(alpha, evaluation)
-            if beta <= alpha:
-                break
-        return best
-    else:
-        best = float("inf")
-        for move in moves:
-            node_count[0] += 1
-            evaluation = ab_search(apply(board, reserves, to_move, move), alpha, beta, other(to_move), me, depth - 1, ply + 1, ply_from_root + 1, deadline, node_count)
-            best = min(best, evaluation)
-            beta = min(beta, evaluation)
-            if beta <= alpha:
-                break
-        return best
-
-
-def root_search(board, reserves, me, ply, depth, deadline, prev_best, node_count):
-    moves = legal_moves(board, reserves, me)
-    if (prev_best in moves):
-        moves.remove(prev_best)
-        moves.insert(0, prev_best)
-    best_move, best_score = None, float('-inf')
-    
-    for move in moves:
-        child = apply(board, reserves, me, move)
-        score = ab_search(child, best_score, float('inf'), other(me), me, depth - 1, ply + 1, 1, deadline, node_count)
-        if score > best_score:
-            best_move, best_score = move, score
-            
-    return best_move, best_score
     
 @register_agent("student_agent")          # do not change this string
 class StudentAgent(Agent):
@@ -301,8 +163,6 @@ class StudentAgent(Agent):
         within INIT_TIME_LIMIT seconds."""
         super().__init__()
         self.name = "StudentAgent"
-        self.calls = 0
-        self.nodes = [0]
 
     def step(self, board, reserves, player, opponent):
         """Return the Move you want to play.
@@ -311,26 +171,9 @@ class StudentAgent(Agent):
                player, opponent - your player number (1 or 2) and the other one.
         Agent.step in agents/agent.py explains each argument and the time limit.
         """
-        ply = 2 * self.calls + player - 1
-        self.calls += 1
-        start = time.perf_counter()
-        deadline = start + 1.3
-        best_move = random_move(board, reserves, player)
-        prev_best = None
-        depth = 1
-        while (True):
-            try:
-                move, score = root_search(board, reserves, player, ply, depth, deadline, prev_best, self.nodes)
-            except TimeUp:
-                break
-            best_move = move
-            prev_best = move
-            if abs(score) >= WIN - 100: break
-            if depth > 100 - ply: break
-            depth += 1
         
         # ALLOW_MOVES and WIN_LENGTH (from constants) are the rule flags of this game.
         # helpers.get_valid_moves / check_winner already respect them; your own
         # move generator and evaluation function must too.
         # TODO: replace with your search. Keep (time.perf_counter() - start) < STEP_TIME_LIMIT - margin.
-        return best_move
+        return random_move()
