@@ -141,7 +141,8 @@ def evaluate(board, reserves, player):
 class TimeUp(Exception):
     pass
 
-def ab_negamax(alpha, beta, depth, state, player, ply, ply_from_root, deadline, me):
+# primary search algorithm
+def ab_negamax(alpha, beta, depth, state, player, ply, ply_from_root, deadline):
     board = state[0]
     reserves = state[1]
     
@@ -150,26 +151,22 @@ def ab_negamax(alpha, beta, depth, state, player, ply, ply_from_root, deadline, 
     
     # ---- intiial checks before move evaluation ----
     result_of_last_move = check_winner(board, other(player))
-    if result_of_last_move == me: return WIN - ply_from_root
-    elif result_of_last_move == other(me): return -WIN + ply_from_root
-    if ply >= 100: return 0
+    if result_of_last_move == player: return WIN - ply_from_root
+    elif result_of_last_move == other(player): return -WIN + ply_from_root
+    if ply >= MAX_PLIES: return 0
     
     if depth == 0: return evaluate(board, reserves, player)
     score = float("-inf")
     
     moves = legal_moves(board, reserves, player)
     if len(moves) == 0:
-        return -WIN if player == me else WIN
+        return -WIN + ply_from_root
     
     # ---- search ----
     for move in moves:
+        child = apply(board, reserves, player, move)
         score = max(score, 
-                    -ab_negamax(-beta, 
-                                -alpha, 
-                                depth - 1, 
-                                apply(board, reserves, player, move), other(player), 
-                                ply + 1, ply_from_root + 1, 
-                                deadline))
+                    -ab_negamax(-beta, -alpha, depth - 1, child, other(player), ply + 1, ply_from_root + 1, deadline))
         alpha = max(score, alpha)
         
         if alpha >= beta:
@@ -177,7 +174,24 @@ def ab_negamax(alpha, beta, depth, state, player, ply, ply_from_root, deadline, 
     
     return score
 
-
+# supporting function for search algorithm to both optimize move decision and return the most favourable move
+def move_search(depth, board, reserves, me, ply, deadline, prev_best):
+    moves = legal_moves(board, reserves, me)
+    
+    if prev_best in moves:
+        moves.remove(prev_best)
+        moves.insert(0, prev_best)
+        
+    best_move, best_score = None, float("-inf")
+    
+    for move in moves:
+        child = apply(board, reserves, me, move)
+        score = -ab_negamax(-float("inf"), -best_score, depth - 1, child, other(me), ply + 1, 1, deadline)
+        if score > best_score:
+            best_move, best_score = move, score
+    
+    return best_move, best_score
+        
     
 @register_agent("student_agent")          # do not change this string
 class StudentAgent(Agent):
@@ -186,6 +200,7 @@ class StudentAgent(Agent):
         within INIT_TIME_LIMIT seconds."""
         super().__init__()
         self.name = "StudentAgent"
+        self.calls = 0 # number of times that step() is called
 
     def step(self, board, reserves, player, opponent):
         """Return the Move you want to play.
@@ -194,9 +209,28 @@ class StudentAgent(Agent):
                player, opponent - your player number (1 or 2) and the other one.
         Agent.step in agents/agent.py explains each argument and the time limit.
         """
+        ply = 2 * self.calls + player - 1
+        self.calls += 1
+        start = time.perf_counter()
+        deadline = start + 1.3
+        best_move = random_move(board, reserves, player)
+        prev_best = None
+        depth = 1
+        
+        # use as much time as possible to see as far as possible
+        while True:
+            try:
+                move, score = move_search(depth, board, reserves, player, ply, deadline, prev_best)
+            except TimeUp:
+                break
+            best_move = move
+            prev_best = move
+            if abs(score) >= WIN - 100: break
+            if depth > 100 - ply: break
+            depth += 1
         
         # ALLOW_MOVES and WIN_LENGTH (from constants) are the rule flags of this game.
         # helpers.get_valid_moves / check_winner already respect them; your own
         # move generator and evaluation function must too.
         # TODO: replace with your search. Keep (time.perf_counter() - start) < STEP_TIME_LIMIT - margin.
-        return random_move()
+        return best_move
