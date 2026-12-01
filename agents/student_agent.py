@@ -143,15 +143,13 @@ def evaluate(board, reserves, player):
             if o_count == 3:
                 opp_3 += 1
 
-    # 1. Opponent has three pieces in a line, -8000 penalty, highest!
-    if opp_3 >= 1:
-        score -= 8000
-
-    # 2. Three pieces in a line, +4000 bonus for single, +6500 bonus for double
-    if my_3 >= 2:
-        score += 6500
-    elif my_3 == 1:
-        score += 4000
+    # 3 pieces in a line
+    if my_3 >= 1:
+        score += 8000
+    elif opp_3 >= 2:
+        score -= 7000
+    elif opp_3 == 1:
+        score -= 1500
 
     # Two pieces in a line, +300 bonus
     if my_2 >= 2:
@@ -266,7 +264,7 @@ class StudentAgent(Agent):
                 break
             best_move = move
             if abs(score) >= WIN - 100: break
-            if depth > 100 - ply: break
+            if depth > MAX_PLIES - ply: break
             depth += 1
         
         # ALLOW_MOVES and WIN_LENGTH (from constants) are the rule flags of this game.
