@@ -2,16 +2,17 @@
 from agents.agent import Agent
 from store import register_agent
 from helpers import (Move, get_valid_moves, execute_move, check_winner,
-                     check_endgame, random_move, copy_state, top_view)
+                     check_endgame, random_move, copy_state, top_view, state_key)
 from constants import *
 import numpy as np
 import time
 # Constants
 WIN = 10000
+TIME_BUDGET = 1.3
 
 # Wrapper/helper functions to ease implementation change for later
-def legal_moves(board, reserves, p):
-   return get_valid_moves(board, reserves, p)
+def legal_moves(board, reserves, player):
+   return get_valid_moves(board, reserves, player)
 
 
 def apply(board, reserves, player, move):
@@ -31,79 +32,103 @@ def other(player):
 # TODO (Yuetong): estimate how good the position is for input player
 # Returns a number, higher = better for player, from player's viewpoint
 # Must stay well below WIN (see constants above) in absolute value. only called on non-terminal positions
-# Ideas: open lines and threats, top-piece control, reserves, obstacle-aware 
-def evaluate(board, reserves, player):
-    opponent = other(player)
-    size_points = {SMALL: 10, MEDIUM: 20, LARGE: 30}
+# Ideas: open lines and threats, top-piece control, reserves, obstacle-aware
 
-    owners, sizes = top_view(board)
-    score = 0
+# The score according to piece size
+storage = {}
+SIZE_POINTS = {SMALL: 10, MEDIUM: 20, LARGE: 30}
+
+
+def get_board_geometry(owners):
+    # Get the index of the obstacle, enable quick search in O(1)
+    obstacle_key = (0,0)
+    for r in range(BOARD_SIZE):
+        for c in range(BOARD_SIZE):
+            if owners[r][c] == OBSTACLE:
+                obstacle_key = (r, c)
+                break
+
+    if obstacle_key in storage:
+        return storage[obstacle_key]
 
     # Collect valid lines, considering the position of the obstacle, rows and columns
     valid_lines = []
     for i in range(BOARD_SIZE):
         row = [(i, j) for j in range(BOARD_SIZE)]
-        if all(owners[r, c] != OBSTACLE for r, c in row):
+        if all(owners[r][c] != OBSTACLE for r, c in row):
             valid_lines.append(row)
         col = [(j, i) for j in range(BOARD_SIZE)]
-        if all(owners[r, c] != OBSTACLE for r, c in col):
+        if all(owners[r][c] != OBSTACLE for r, c in col):
             valid_lines.append(col)
 
     # The diagonals
     diag1 = [(i, i) for i in range(BOARD_SIZE)]
-    if all(owners[r, c] != OBSTACLE for r, c in diag1):
+    if all(owners[r][c] != OBSTACLE for r, c in diag1):
         valid_lines.append(diag1)
     diag2 = [(i, BOARD_SIZE - 1 - i) for i in range(BOARD_SIZE)]
-    if all(owners[r, c] != OBSTACLE for r, c in diag2):
+    if all(owners[r][c] != OBSTACLE for r, c in diag2):
         valid_lines.append(diag2)
 
-    # Calculate the number of winning lines for each square
-    line_counts = np.zeros((BOARD_SIZE, BOARD_SIZE), dtype=int)
+    # store static position score (line_counts * 7 + center_bonus)
+    center_bonus = (
+        (3, 0, 0, 3),
+        (0, 5, 5, 0),
+        (0, 5, 5, 0),
+        (3, 0, 0, 3),
+    )
+    line_weight = 7
+    pos_weights = [[0] * BOARD_SIZE for _ in range(BOARD_SIZE)]
     for line in valid_lines:
         for i, j in line:
-            line_counts[i, j] += 1  # Add 1 to the number of available lines
+            pos_weights[i][j] += line_weight
 
-    # Give a bonus score for a good position: 5 points for center, 3 for corner, 0 for edges
-    # Bonus amount adjustable towards result
-    center_bonus = np.array([
-        [3, 0, 0, 3],
-        [0, 5, 5, 0],
-        [0, 5, 5, 0],
-        [3, 0, 0, 3]
-    ])
-
-    # Score bonus per available line to win: 7 per line (adjustable according to result)
-    line_weight = 7
-
-    # Calculate score in terms of piece size
     for i in range(BOARD_SIZE):
         for j in range(BOARD_SIZE):
-            if owners[i, j] == player:
-                # The score for the position
-                pos_score = line_counts[i, j] * line_weight + center_bonus[i, j]
-                # Position score + Piece score
-                score += size_points[sizes[i, j]] + pos_score
-            elif owners[i, j] == opponent:
-                pos_score = line_counts[i, j] * line_weight + center_bonus[i, j]
-                score -= size_points[sizes[i, j]] + pos_score
+            pos_weights[i][j] += center_bonus[i][j]
+
+    storage[obstacle_key] = (valid_lines, pos_weights)
+    return valid_lines, pos_weights
+
+
+def evaluate(board, reserves, player):
+    opponent = other(player)
+    owners, sizes = top_view(board)
+
+    owners_list = owners.tolist()
+    sizes_list = sizes.tolist()
+    valid_lines, pos_weights = get_board_geometry(owners_list)
+
+    score = 0
+    size_pts = SIZE_POINTS
+
+    # Calculate score in terms of piece size and position
+    for i in range(BOARD_SIZE):
+        row_o = owners_list[i]
+        row_s = sizes_list[i]
+        row_w = pos_weights[i]
+        for j in range(BOARD_SIZE):
+            owner = row_o[j]
+            if owner == player:
+                score += size_pts[row_s[j]] + row_w[j]
+            elif owner == opponent:
+                score -= size_pts[row_s[j]] + row_w[j]
 
     my_3, my_2 = 0, 0
     opp_3 = 0
-
     for line in valid_lines:
         p_count = 0
         o_count = 0
         p_blocked_by_large = False
         o_blocked_by_large = False
-
         for r, c in line:
-            if owners[r, c] == player:
+            owner = owners_list[r][c]
+            if owner == player:
                 p_count += 1
-                if sizes[r, c] == LARGE:
+                if sizes_list[r][c] == LARGE:
                     o_blocked_by_large = True
-            elif owners[r, c] == opponent:
+            elif owner == opponent:
                 o_count += 1
-                if sizes[r, c] == LARGE:
+                if sizes_list[r][c] == LARGE:
                     p_blocked_by_large = True
 
         # Still be able to win at current line
@@ -118,15 +143,13 @@ def evaluate(board, reserves, player):
             if o_count == 3:
                 opp_3 += 1
 
-    # 1. Opponent has three pieces in a line, -8000 penalty, highest!
-    if opp_3 >= 1:
-        score -= 8000
-
-    # 2. Three pieces in a line, +4000 bonus for single, +6000 bonus for double
-    if my_3 >= 2:
-        score += 6500
-    elif my_3 == 1:
-        score += 4000
+    # 3 pieces in a line
+    if my_3 >= 1:
+        score += 8000
+    elif opp_3 >= 2:
+        score -= 7000
+    elif opp_3 == 1:
+        score -= 1500
 
     # Two pieces in a line, +300 bonus
     if my_2 >= 2:
@@ -135,164 +158,78 @@ def evaluate(board, reserves, player):
         score += 300
 
     # make sure it is always less than 10000
-    return int(np.clip(score, -9000, 9000))
+    if score > 9000:
+        return 9000
+    if score < -9000:
+        return -9000
+    return score
  
 # ---- Search functions for agent implementation ---- #
-
-# ---- mini-max ---- # 
-def choose_move(board, reserves, me, ply, depth=2,):
-    best = None
-    
-    for move in legal_moves(board, reserves, me):
-        child_board, child_reserves = apply(board, reserves, me, move)
-        score = minimax((child_board, child_reserves), other(me), me, depth - 1, ply + 1, 1)
-        if best is None or score > best[1]:
-            best = (move, score)
-    
-    return best[0]
-        
-        
-        
-def minimax(state, to_move, me, depth, ply, ply_from_root):
-    board = state[0]
-    reserves = state[1]
-    
-    last_mover = other(to_move)
-    res = winner(board, last_mover)
-    
-    if res == me: return WIN - ply_from_root
-    if res == other(me): return -WIN + ply_from_root
-    if ply >= 100: return 0
-    
-    if depth == 0:
-        return evaluate(board, reserves, me)
-    
-    moves = legal_moves(board, reserves, to_move)
-    if len(moves) == 0:
-        return (-WIN if to_move == me else WIN)
-    
-    if to_move == me:
-        best = float("-inf")
-        for move in moves:
-            best = max(best, minimax(apply(board, reserves, to_move, move), other(to_move), me, depth - 1, ply + 1, ply_from_root + 1))
-        return best
-    else:
-        best = float("inf")
-        for move in moves:
-            best = min(best, minimax(apply(board, reserves, to_move, move), other(to_move), me, depth - 1, ply + 1, ply_from_root + 1))
-        return best
-
-# ---- Alpha-Beta Pruning ---- #
-def ab_choose_move(board, reserves, me, ply, depth=2,):
-    best = None
-    
-    for move in legal_moves(board, reserves, me):
-        child_board, child_reserves = apply(board, reserves, me, move)
-        score = ab_minimax((child_board, child_reserves), best[1] if (best) else float("-inf"), float("inf"), other(me), me, depth - 1, ply + 1, 1)
-        if best is None or score > best[1]:
-            best = (move, score)
-    
-    return best[0]
-
-def ab_minimax(state, alpha, beta, to_move, me, depth, ply, ply_from_root):
-    board = state[0]
-    reserves = state[1]
-    
-    last_mover = other(to_move)
-    res = winner(board, last_mover)
-    
-    if res == me: return WIN - ply_from_root
-    if res == other(me): return -WIN + ply_from_root
-    if ply >= 100: return 0
-    
-    if depth == 0:
-        return evaluate(board, reserves, me)
-    
-    moves = legal_moves(board, reserves, to_move)
-    if len(moves) == 0:
-        return (-WIN if to_move == me else WIN)
-    
-    if to_move == me:
-        best = float("-inf")
-        for move in moves:
-            evaluation = ab_minimax(apply(board, reserves, to_move, move), alpha, beta, other(to_move), me, depth - 1, ply + 1, ply_from_root + 1)
-            best = max(best, evaluation)
-            alpha = max(alpha, evaluation)
-            if beta <= alpha:
-                break
-        return best
-    else:
-        best = float("inf")
-        for move in moves:
-            evaluation = ab_minimax(apply(board, reserves, to_move, move), alpha, beta, other(to_move), me, depth - 1, ply + 1, ply_from_root + 1)
-            best = min(best, evaluation)
-            beta = min(beta, evaluation)
-            if beta <= alpha:
-                break
-        return best
-
-
-# ---- Iterative helper functions ---- #
 class TimeUp(Exception):
     pass
 
-def ab_search(state, alpha, beta, to_move, me, depth, ply, ply_from_root, deadline, node_count):
+# Transpoition Table
+trans_table = {}
+
+# primary search algorithm
+def ab_negamax(alpha, beta, depth, state, player, ply, ply_from_root, deadline):
     board = state[0]
     reserves = state[1]
     
-    if (node_count[0] % 256 == 0 and time.perf_counter() >= deadline):
+    if (time.perf_counter() >= deadline):
         raise TimeUp
     
-    last_mover = other(to_move)
-    res = winner(board, last_mover)
+    # ---- intiial checks before move evaluation ----
+    result_of_last_move = check_winner(board, other(player))
+    if result_of_last_move == player: return WIN - ply_from_root
+    elif result_of_last_move == other(player): return -WIN + ply_from_root
+    if ply >= MAX_PLIES: return 0
     
-    if res == me: return WIN - ply_from_root
-    if res == other(me): return -WIN + ply_from_root
-    if ply >= 100: return 0
+    if depth == 0: return evaluate(board, reserves, player)
     
-    if depth == 0:
-        return evaluate(board, reserves, me)
-    
-    moves = legal_moves(board, reserves, to_move)
+    moves = legal_moves(board, reserves, player)
     if len(moves) == 0:
-        return (-WIN if to_move == me else WIN)
+        return -WIN + ply_from_root
     
-    if to_move == me:
-        best = float("-inf")
-        for move in moves:
-            node_count[0] += 1
-            evaluation = ab_search(apply(board, reserves, to_move, move), alpha, beta, other(to_move), me, depth - 1, ply + 1, ply_from_root + 1, deadline, node_count)
-            best = max(best, evaluation)
-            alpha = max(alpha, evaluation)
-            if beta <= alpha:
-                break
-        return best
-    else:
-        best = float("inf")
-        for move in moves:
-            node_count[0] += 1
-            evaluation = ab_search(apply(board, reserves, to_move, move), alpha, beta, other(to_move), me, depth - 1, ply + 1, ply_from_root + 1, deadline, node_count)
-            best = min(best, evaluation)
-            beta = min(beta, evaluation)
-            if beta <= alpha:
-                break
-        return best
-
-
-def root_search(board, reserves, me, ply, depth, deadline, prev_best, node_count):
-    moves = legal_moves(board, reserves, me)
-    if (prev_best in moves):
-        moves.remove(prev_best)
-        moves.insert(0, prev_best)
-    best_move, best_score = None, float('-inf')
-    
+    key = state_key(board, reserves, player)
+    table_move = trans_table.get(key)
+    if table_move is not None and table_move in moves:
+        moves.remove(table_move)
+        moves.insert(0, table_move)
+        
+    score, best_move = float("-inf"), None
+    # ---- search ----
     for move in moves:
+        child = apply(board, reserves, player, move)
+        move_val = -ab_negamax(-beta, -alpha, depth - 1, child, other(player), ply + 1, ply_from_root + 1, deadline)
+        if move_val > score:
+            score, best_move = move_val, move
+        alpha = max(score, alpha)
+        
+        if alpha >= beta:
+            break
+    
+    trans_table[key] = best_move
+    return score
+
+# supporting function for search algorithm to both optimize move decision and return the most favourable move
+def move_search(depth, board, reserves, me, ply, deadline, root_scores):
+    moves = legal_moves(board, reserves, me)
+    moves_sorted = sorted(moves, key = lambda move : root_scores.get(move, float('-inf')), reverse=True)
+    
+    
+    new_scores = {}    
+    best_move, best_score = None, float("-inf")
+    
+    for move in moves_sorted:
         child = apply(board, reserves, me, move)
-        score = ab_search(child, best_score, float('inf'), other(me), me, depth - 1, ply + 1, 1, deadline, node_count)
+        score = -ab_negamax(-float("inf"), -best_score, depth - 1, child, other(me), ply + 1, 1, deadline)
+        new_scores[move] = score
         if score > best_score:
             best_move, best_score = move, score
-            
-    return best_move, best_score
+    
+    return best_move, best_score, new_scores
+
     
 @register_agent("student_agent")          # do not change this string
 class StudentAgent(Agent):
@@ -301,8 +238,7 @@ class StudentAgent(Agent):
         within INIT_TIME_LIMIT seconds."""
         super().__init__()
         self.name = "StudentAgent"
-        self.calls = 0
-        self.nodes = [0]
+        self.calls = 0 # number of times that step() is called
 
     def step(self, board, reserves, player, opponent):
         """Return the Move you want to play.
@@ -314,19 +250,21 @@ class StudentAgent(Agent):
         ply = 2 * self.calls + player - 1
         self.calls += 1
         start = time.perf_counter()
-        deadline = start + 1.3
+        deadline = start + TIME_BUDGET
         best_move = random_move(board, reserves, player)
-        prev_best = None
+        root_scores = {}
         depth = 1
-        while (True):
+        
+        # use as much time as possible to see as far as possible
+        trans_table.clear()
+        while True:
             try:
-                move, score = root_search(board, reserves, player, ply, depth, deadline, prev_best, self.nodes)
+                move, score, root_scores = move_search(depth, board, reserves, player, ply, deadline, root_scores)
             except TimeUp:
                 break
             best_move = move
-            prev_best = move
             if abs(score) >= WIN - 100: break
-            if depth > 100 - ply: break
+            if depth > MAX_PLIES - ply: break
             depth += 1
         
         # ALLOW_MOVES and WIN_LENGTH (from constants) are the rule flags of this game.
