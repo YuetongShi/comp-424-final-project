@@ -152,7 +152,9 @@ def evaluate(board, reserves, player):
         score -= 1500
 
     # Two pieces in a line, +300 bonus
-    if my_2 >= 2:
+    if my_2 >= 3:
+        score += 900
+    elif my_2 == 2:
         score += 600
     elif my_2 == 1:
         score += 300
